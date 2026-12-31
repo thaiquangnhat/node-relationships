@@ -15,7 +15,22 @@ generation depth between 2 and 8.
 
 ## Deploying to Vercel
 
-Import the repository into Vercel and add `NEO4J_URI`, `NEO4J_USER`, and
-`NEO4J_PASSWORD` as environment variables. `NEO4J_DATABASE` is optional and
-defaults to `neo4j`. Keep credentials in Vercel environment settings; do not
-commit them to the repository.
+1. Create a Vercel project for this repository.
+2. Link the project locally with `npx vercel link`. Read `orgId` and
+   `projectId` from the generated `.vercel/project.json` file.
+3. In GitHub, open **Settings → Secrets and variables → Actions** and add these
+   repository secrets:
+   - `VERCEL_TOKEN`: a token created in Vercel account settings.
+   - `VERCEL_ORG_ID`: the `orgId` from `.vercel/project.json`.
+   - `VERCEL_PROJECT_ID`: the `projectId` from `.vercel/project.json`.
+4. In Vercel project settings, add `NEO4J_URI`, `NEO4J_USER`, and
+   `NEO4J_PASSWORD` for Production and Preview. `NEO4J_DATABASE` is optional
+   and defaults to `neo4j`. Keep credentials in Vercel environment settings;
+   never add them to GitHub Actions or commit them to the repository.
+
+The workflow in `.github/workflows/ci-cd.yml` runs type-checking and a production
+build for pull requests and pushes to `main`. After those checks pass, pushes to
+`main` deploy to Production and same-repository pull requests deploy a Preview.
+Pull requests from forks still run CI but are not deployed because GitHub does
+not expose repository secrets to fork workflows. You can also start a production
+deployment manually with **Actions → CI and Vercel deployment → Run workflow**.
