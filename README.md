@@ -29,8 +29,9 @@ generation depth between 2 and 8.
    never add them to GitHub Actions or commit them to the repository.
 
 The workflow in `.github/workflows/ci-cd.yml` runs type-checking and a production
-build for pull requests and pushes to `main`. After those checks pass, pushes to
-`main` deploy to Production and same-repository pull requests deploy a Preview.
+build for pull requests and pushes to `main`. It always pulls Vercel's
+Production project settings; after checks pass, pushes to `main` deploy to
+Production and same-repository pull requests deploy a Preview.
 Pull requests from forks still run CI but are not deployed because GitHub does
 not expose repository secrets to fork workflows. You can also start a production
 deployment manually with **Actions → CI and Vercel deployment → Run workflow**.
