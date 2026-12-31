@@ -9,6 +9,13 @@ deploy on Vercel.
 2. Copy `.env.example` to `.env.local` and set your Neo4j connection details.
 3. Start the app with `npm run dev`.
 
+## End-to-end tests
+
+Install the Playwright browser once with `npx playwright install chromium`, then
+run `npm run test:e2e`. Tests start the app automatically and mock the family
+API, so they do not require Neo4j credentials. GitHub Actions installs Chromium
+and runs these tests in the CI workflow.
+
 The home page lists your `Person` nodes and visualizes descendant and marriage
 relationships from the selected person. The relationship API supports a
 generation depth between 2 and 8.
