@@ -268,6 +268,10 @@ export default function Home() {
   const [depth, setDepth] = useState(4);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [showAddMember, setShowAddMember] = useState(false);
+  const [memberActionError, setMemberActionError] = useState("");
+  const [savingMember, setSavingMember] = useState(false);
+  const [deletingMember, setDeletingMember] = useState(false);
 
   const loadMembers = useCallback(async () => {
     setLoading(true);
@@ -295,6 +299,7 @@ export default function Home() {
             : loadedMembers[0].id
         );
       } else {
+        setRootId("");
         setGraph({ nodes: [], edges: [] });
       }
     } catch (cause) {
@@ -373,6 +378,96 @@ export default function Home() {
     400,
     ...positioned.map((member) => member.y + 108)
   );
+
+  async function addMember(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSavingMember(true);
+    setMemberActionError("");
+
+    const formData = new FormData(event.currentTarget);
+    const relation = String(formData.get("relation"));
+    const targetPersonId = String(formData.get("targetPersonId"));
+    if (relation !== "none" && !targetPersonId) {
+      setMemberActionError("Choose a family member to connect this person to.");
+      setSavingMember(false);
+      return;
+    }
+
+    const payload = {
+      fullName: String(formData.get("fullName")).trim(),
+      gender: String(formData.get("gender")),
+      generation: Number(formData.get("generation")),
+      ...(relation !== "none"
+        ? {
+            relation: {
+              kind: "PARENT_OF",
+              targetPersonId,
+              direction: relation === "child" ? "incoming" : "outgoing",
+            },
+          }
+        : {}),
+    };
+
+    try {
+      const response = await fetch("/api/family-tree/members", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) {
+        throw new Error(responseMessage(result, "Could not add this family member."));
+      }
+
+      const personId =
+        result && typeof result === "object" && "personId" in result &&
+        typeof result.personId === "string"
+          ? result.personId
+          : "";
+      if (!personId) throw new Error("The member was added, but the API returned no member ID.");
+
+      await loadMembers();
+      setRootId(relation === "child" ? targetPersonId : personId);
+      setSelectedId("");
+      setShowAddMember(false);
+    } catch (cause) {
+      setMemberActionError(
+        cause instanceof Error ? cause.message : "Could not add this family member."
+      );
+    } finally {
+      setSavingMember(false);
+    }
+  }
+
+  async function deleteMember(member: Member) {
+    if (!window.confirm(`Delete ${member.fullName}? This cannot be undone.`)) return;
+    setDeletingMember(true);
+    setMemberActionError("");
+
+    try {
+      const response = await fetch(
+        `/api/family-tree/members/${encodeURIComponent(member.id)}`,
+        { method: "DELETE" }
+      );
+      const result: unknown = await response.json();
+      if (!response.ok) {
+        throw new Error(responseMessage(result, "Could not delete this family member."));
+      }
+
+      setSelectedId("");
+      await loadMembers();
+      if (rootId !== member.id) {
+        await loadGraph();
+        setSelectedId("");
+      }
+    } catch (cause) {
+      setMemberActionError(
+        cause instanceof Error ? cause.message : "Could not delete this family member."
+      );
+    } finally {
+      setDeletingMember(false);
+    }
+  }
 
   return (
     <main className="app-shell">
@@ -465,6 +560,12 @@ export default function Home() {
               <p>See how every generation connects, and find your place in the story.</p>
             </div>
             <div className="heading-actions">
+              <button className="add-member-button" onClick={() => {
+                setMemberActionError("");
+                setShowAddMember(true);
+              }}>
+                <span aria-hidden="true">+</span> Add member
+              </button>
               <label className="depth-select">
                 <span>Generations</span>
                 <select value={depth} onChange={(event) => setDepth(Number(event.target.value))}>
@@ -478,6 +579,10 @@ export default function Home() {
               </button>
             </div>
           </div>
+
+          {memberActionError && !showAddMember && (
+            <p className="member-action-error" role="alert">{memberActionError}</p>
+          )}
 
           <div className="stats-row">
             <div className="stat-card">
@@ -650,6 +755,15 @@ export default function Home() {
                   {!selected.birthDate && !selected.deathDate && <span>Family member</span>}
                 </div>
                 {selected.bio && <p className="details-bio">{selected.bio}</p>}
+                <div className="details-actions">
+                  <button
+                    className="delete-member-button"
+                    disabled={deletingMember}
+                    onClick={() => void deleteMember(selected)}
+                  >
+                    {deletingMember ? "Deleting…" : "Delete member"}
+                  </button>
+                </div>
               </div>
               <div className="details-connections">
                 <span>CONNECTED TO</span>
@@ -672,6 +786,86 @@ export default function Home() {
                 )}
               </div>
             </section>
+          )}
+          {showAddMember && (
+            <div className="modal-backdrop" onMouseDown={(event) => {
+              if (event.target === event.currentTarget && !savingMember) {
+                setShowAddMember(false);
+              }
+            }}>
+              <section
+                className="member-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="add-member-title"
+              >
+                <div className="dialog-heading">
+                  <div>
+                    <span className="eyebrow"><span className="eyebrow-line" /> GROW YOUR FAMILY TREE</span>
+                    <h2 id="add-member-title">Add a member</h2>
+                  </div>
+                  <button
+                    className="details-close"
+                    type="button"
+                    onClick={() => setShowAddMember(false)}
+                    disabled={savingMember}
+                    aria-label="Close add member form"
+                  >
+                    <Icon name="close" size={16} />
+                  </button>
+                </div>
+                <form className="member-form" onSubmit={addMember}>
+                  <label>
+                    Full name
+                    <input name="fullName" required maxLength={120} autoFocus />
+                  </label>
+                  <div className="form-row">
+                    <label>
+                      Gender
+                      <select name="gender" defaultValue="M">
+                        <option value="M">Male</option>
+                        <option value="F">Female</option>
+                      </select>
+                    </label>
+                    <label>
+                      Generation
+                      <input name="generation" type="number" min="1" step="1" defaultValue="1" required />
+                    </label>
+                  </div>
+                  <label>
+                    Connect to a family member
+                    <select name="targetPersonId" defaultValue="">
+                      <option value="">No relationship yet</option>
+                      {members.map((member) => (
+                        <option value={member.id} key={member.id}>{member.fullName}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Relationship
+                    <select name="relation" defaultValue="none">
+                      <option value="none">Add without a relationship</option>
+                      <option value="child">New member is their child</option>
+                      <option value="parent">New member is their parent</option>
+                    </select>
+                  </label>
+                  {memberActionError && <p className="member-action-error" role="alert">{memberActionError}</p>}
+                  <div className="dialog-actions">
+                    <button
+                      className="cancel-button"
+                      type="button"
+                      onClick={() => setShowAddMember(false)}
+                      disabled={savingMember}
+                    >
+                      Cancel
+                    </button>
+                    <button className="submit-member-button" type="submit" disabled={savingMember}>
+                      {savingMember ? "Adding…" : "Add member"}
+                    </button>
+                  </div>
+                </form>
+              </section>
+            </div>
           )}
         </div>
       </section>

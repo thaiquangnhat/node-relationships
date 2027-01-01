@@ -38,12 +38,28 @@ async function mockFamilyApi(
     members: unknown[];
     graph?: unknown;
     membersError?: string;
+    onCreate?: (payload: unknown) => void;
+    onDelete?: (id: string) => void;
   }
 ) {
   await page.route("**/api/family-tree/**", async (route) => {
     const pathname = new URL(route.request().url()).pathname;
 
     if (pathname === "/api/family-tree/members") {
+      if (route.request().method() === "POST") {
+        const payload: unknown = route.request().postDataJSON();
+        fixture.onCreate?.(payload);
+        const member = payload as Record<string, unknown>;
+        fixture.members.push({
+          id: "added-member",
+          fullName: member.fullName,
+          gender: member.gender,
+          generation: member.generation,
+        });
+        await route.fulfill({ status: 201, json: { personId: "added-member" } });
+        return;
+      }
+
       if (fixture.membersError) {
         await route.fulfill({
           status: 500,
@@ -53,6 +69,20 @@ async function mockFamilyApi(
       }
 
       await route.fulfill({ json: { members: fixture.members } });
+      return;
+    }
+
+    if (pathname.startsWith("/api/family-tree/members/") && route.request().method() === "DELETE") {
+      const id = decodeURIComponent(pathname.split("/").at(-1) ?? "");
+      fixture.onDelete?.(id);
+      fixture.members = fixture.members.filter(
+        (member) =>
+          !member ||
+          typeof member !== "object" ||
+          !("id" in member) ||
+          member.id !== id
+      );
+      await route.fulfill({ json: { deletedId: id, mode: "strict" } });
       return;
     }
 
@@ -132,4 +162,56 @@ test("shows an API error and a retry action", async ({ page }) => {
   ).toBeVisible();
   await expect(page.getByText("Neo4j is unavailable")).toBeVisible();
   await expect(page.getByRole("button", { name: /Try again/ })).toBeVisible();
+});
+
+test("adds a member and links them as a child", async ({ page }) => {
+  let createdPayload: unknown;
+  await mockFamilyApi(page, {
+    members: [...members],
+    graph,
+    onCreate: (payload) => {
+      createdPayload = payload;
+    },
+  });
+  await page.goto("/");
+
+  await page.getByRole("button", { name: "Add member" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Add a member" });
+  await dialog.getByLabel("Full name").fill("Linh Nguyen");
+  await dialog.getByLabel("Gender").selectOption("F");
+  await dialog.getByLabel("Generation").fill("3");
+  await dialog.getByLabel("Connect to a family member").selectOption("an");
+  await dialog.locator('select[name="relation"]').selectOption("child");
+  await dialog.getByRole("button", { name: "Add member", exact: true }).click();
+
+  await expect(page.locator(".people-list").getByText("Linh Nguyen")).toBeVisible();
+  expect(createdPayload).toMatchObject({
+    fullName: "Linh Nguyen",
+    gender: "F",
+    generation: 3,
+    relation: {
+      kind: "PARENT_OF",
+      targetPersonId: "an",
+      direction: "incoming",
+    },
+  });
+});
+
+test("deletes a selected member after confirmation", async ({ page }) => {
+  let deletedId = "";
+  await mockFamilyApi(page, {
+    members: [...members],
+    graph,
+    onDelete: (id) => {
+      deletedId = id;
+    },
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "An Nguyen, generation 2" }).click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Delete member" }).click();
+
+  await expect(page.locator(".people-list").getByRole("button")).toHaveCount(1);
+  await expect(page.locator(".people-list").getByText("An Nguyen")).toHaveCount(0);
+  expect(deletedId).toBe("an");
 });

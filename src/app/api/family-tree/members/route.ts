@@ -75,19 +75,48 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  let body: CreateMemberPayload;
+  let payload: unknown;
   try {
-    body = (await req.json()) as CreateMemberPayload;
+    payload = await req.json();
   } catch {
     return NextResponse.json({ message: "JSON body không hợp lệ" }, { status: 400 });
   }
 
-  const fullName = body.fullName?.trim();
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return NextResponse.json({ message: "JSON body phải là một object" }, { status: 400 });
+  }
+
+  const body = payload as CreateMemberPayload;
+  const fullName = typeof body.fullName === "string" ? body.fullName.trim() : "";
   if (!fullName || (body.gender !== "M" && body.gender !== "F")) {
     return NextResponse.json(
       { message: "Thiếu hoặc sai fullName / gender (chỉ nhận 'M' hoặc 'F')" },
       { status: 400 }
     );
+  }
+
+  if (body.relation !== undefined) {
+    const relation = body.relation;
+    if (
+      !relation ||
+      (relation.kind !== "PARENT_OF" && relation.kind !== "MARRIED_TO") ||
+      typeof relation.targetPersonId !== "string" ||
+      !relation.targetPersonId.trim() ||
+      (relation.direction !== undefined &&
+        relation.direction !== "incoming" &&
+        relation.direction !== "outgoing") ||
+      (relation.parentType !== undefined &&
+        relation.parentType !== "biological" &&
+        relation.parentType !== "adopted") ||
+      (relation.marriageStatus !== undefined &&
+        relation.marriageStatus !== "married" &&
+        relation.marriageStatus !== "divorced" &&
+        relation.marriageStatus !== "widowed") ||
+      (relation.marriageOrder !== undefined &&
+        (!Number.isInteger(relation.marriageOrder) || relation.marriageOrder < 1))
+    ) {
+      return NextResponse.json({ message: "Thông tin quan hệ không hợp lệ" }, { status: 400 });
+    }
   }
 
   if (!Number.isInteger(body.generation) || body.generation < 1) {
@@ -97,7 +126,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const personId = body.id?.trim() || randomUUID();
+  const personId = typeof body.id === "string" ? body.id.trim() || randomUUID() : randomUUID();
   const database = process.env.NEO4J_DATABASE || "neo4j";
   const session = getNeo4jDriver().session({ database });
 
