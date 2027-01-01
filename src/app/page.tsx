@@ -500,9 +500,9 @@ export default function Home() {
   return (
     <main className="app-shell">
       <aside className="sidebar">
-        <a className="brand" href="/" aria-label="Kinship home">
+        <a className="brand" href="/" aria-label="Thaiship home">
           <span className="brand-mark"><Icon name="tree" size={21} /></span>
-          <span className="brand-name">kinship<span>.</span></span>
+          <span className="brand-name">thaiship<span>.</span></span>
         </a>
 
         <div className="side-label">YOUR FAMILY</div>
