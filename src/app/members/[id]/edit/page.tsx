@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 interface MemberFields {
   fullName: string;
@@ -16,6 +16,22 @@ interface MemberFields {
   isAlive: string;
   avatarUrl: string;
   bio: string;
+}
+
+interface MemberOption {
+  id: string;
+  fullName: string;
+}
+
+interface MemberRelationship {
+  id: string;
+  type: "PARENT_OF" | "MARRIED_TO";
+  sourceId: string;
+  targetId: string;
+  otherId: string;
+  otherName: string;
+  parentType: "biological" | "adopted" | null;
+  marriageStatus: "married" | "divorced" | "widowed" | null;
 }
 
 const emptyFields: MemberFields = {
@@ -58,6 +74,39 @@ function numberValue(value: unknown): number | null {
   return null;
 }
 
+function normalizeRelationship(value: unknown): MemberRelationship | null {
+  if (!value || typeof value !== "object") return null;
+  const record = value as Record<string, unknown>;
+  if (
+    typeof record.id !== "string" ||
+    typeof record.sourceId !== "string" ||
+    typeof record.targetId !== "string" ||
+    typeof record.otherId !== "string" ||
+    (record.type !== "PARENT_OF" && record.type !== "MARRIED_TO")
+  ) {
+    return null;
+  }
+
+  return {
+    id: record.id,
+    type: record.type,
+    sourceId: record.sourceId,
+    targetId: record.targetId,
+    otherId: record.otherId,
+    otherName: typeof record.otherName === "string" ? record.otherName : "Unnamed member",
+    parentType:
+      record.parentType === "biological" || record.parentType === "adopted"
+        ? record.parentType
+        : null,
+    marriageStatus:
+      record.marriageStatus === "married" ||
+      record.marriageStatus === "divorced" ||
+      record.marriageStatus === "widowed"
+        ? record.marriageStatus
+        : null,
+  };
+}
+
 export default function EditMemberPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -65,6 +114,44 @@ export default function EditMemberPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [members, setMembers] = useState<MemberOption[]>([]);
+  const [relationships, setRelationships] = useState<MemberRelationship[]>([]);
+  const [loadingRelationships, setLoadingRelationships] = useState(true);
+  const [savingRelationship, setSavingRelationship] = useState(false);
+  const [relationshipError, setRelationshipError] = useState("");
+  const [newRelationshipKind, setNewRelationshipKind] = useState("parent");
+
+  const loadRelationships = useCallback(async () => {
+    setLoadingRelationships(true);
+    setRelationshipError("");
+    try {
+      const response = await fetch(
+        `/api/family-tree/relationships?memberId=${encodeURIComponent(id)}`
+      );
+      const payload: unknown = await response.json();
+      if (!response.ok) {
+        throw new Error(messageFrom(payload, "Could not load this member's relationships."));
+      }
+      const rows =
+        payload && typeof payload === "object" && "relationships" in payload &&
+        Array.isArray(payload.relationships)
+          ? payload.relationships
+          : [];
+      setRelationships(
+        rows
+          .map(normalizeRelationship)
+          .filter((relationship): relationship is MemberRelationship => relationship !== null)
+      );
+    } catch (cause) {
+      setRelationshipError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not load this member's relationships."
+      );
+    } finally {
+      setLoadingRelationships(false);
+    }
+  }, [id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -89,6 +176,18 @@ export default function EditMemberPage() {
             Boolean(row && typeof row === "object" && "id" in row && row.id === id)
         );
         if (!record) throw new Error("Family member not found.");
+        const memberRows = rows.filter(
+          (row: unknown): row is Record<string, unknown> & { id: string } =>
+            Boolean(row && typeof row === "object" && "id" in row && typeof row.id === "string")
+        );
+        setMembers(
+          memberRows
+            .map((row) => ({
+              id: row.id,
+              fullName: typeof row.fullName === "string" ? row.fullName : "Unnamed member",
+            }))
+            .filter((member) => member.id !== id)
+        );
 
         const generation = numberValue(record.generation);
         const birthOrder = numberValue(record.birthOrder);
@@ -119,10 +218,111 @@ export default function EditMemberPage() {
     }
 
     void loadMember();
+    void loadRelationships();
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, loadRelationships]);
+
+  async function addRelationship(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSavingRelationship(true);
+    setRelationshipError("");
+
+    const formData = new FormData(event.currentTarget);
+    const relationKind = String(formData.get("relationshipKind"));
+    const otherId = String(formData.get("otherId"));
+    const isChild = relationKind === "child";
+    const isSpouse = relationKind === "spouse";
+    const body = {
+      kind: isSpouse ? "MARRIED_TO" : "PARENT_OF",
+      sourceId: isChild ? otherId : id,
+      targetId: isChild ? id : otherId,
+      ...(isSpouse
+        ? { status: String(formData.get("marriageStatus")) }
+        : { parentType: String(formData.get("parentType")) }),
+    };
+
+    try {
+      const response = await fetch("/api/family-tree/relationships", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const payload: unknown = await response.json();
+      if (!response.ok) {
+        throw new Error(messageFrom(payload, "Could not add this relationship."));
+      }
+      await loadRelationships();
+      setNewRelationshipKind("parent");
+    } catch (cause) {
+      setRelationshipError(
+        cause instanceof Error ? cause.message : "Could not add this relationship."
+      );
+    } finally {
+      setSavingRelationship(false);
+    }
+  }
+
+  async function updateRelationship(
+    event: FormEvent<HTMLFormElement>,
+    relationship: MemberRelationship
+  ) {
+    event.preventDefault();
+    setSavingRelationship(true);
+    setRelationshipError("");
+
+    const formData = new FormData(event.currentTarget);
+    const body = {
+      relationshipId: relationship.id,
+      ...(relationship.type === "MARRIED_TO"
+        ? { status: String(formData.get("marriageStatus")) }
+        : { parentType: String(formData.get("parentType")) }),
+    };
+
+    try {
+      const response = await fetch("/api/family-tree/relationships", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const payload: unknown = await response.json();
+      if (!response.ok) {
+        throw new Error(messageFrom(payload, "Could not update this relationship."));
+      }
+      await loadRelationships();
+    } catch (cause) {
+      setRelationshipError(
+        cause instanceof Error ? cause.message : "Could not update this relationship."
+      );
+    } finally {
+      setSavingRelationship(false);
+    }
+  }
+
+  async function removeRelationship(relationship: MemberRelationship) {
+    if (!window.confirm(`Remove the relationship with ${relationship.otherName}?`)) return;
+    setSavingRelationship(true);
+    setRelationshipError("");
+
+    try {
+      const response = await fetch(
+        `/api/family-tree/relationships/${encodeURIComponent(relationship.id)}`,
+        { method: "DELETE" }
+      );
+      const payload: unknown = await response.json();
+      if (!response.ok) {
+        throw new Error(messageFrom(payload, "Could not remove this relationship."));
+      }
+      await loadRelationships();
+    } catch (cause) {
+      setRelationshipError(
+        cause instanceof Error ? cause.message : "Could not remove this relationship."
+      );
+    } finally {
+      setSavingRelationship(false);
+    }
+  }
 
   async function updateMember(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -311,6 +511,138 @@ export default function EditMemberPage() {
               </button>
             </div>
           </form>
+        )}
+        {!loading && fields.fullName && (
+          <section className="edit-member-card relationship-editor" aria-labelledby="relationship-heading">
+            <div className="relationship-editor-heading">
+              <div>
+                <h2 id="relationship-heading">Relationships</h2>
+                <p>Manage this member&apos;s parents, children, and spouses.</p>
+              </div>
+            </div>
+
+            {relationshipError && (
+              <p className="member-action-error" role="alert">{relationshipError}</p>
+            )}
+
+            {loadingRelationships ? (
+              <p className="relationship-empty" role="status">Loading relationships…</p>
+            ) : relationships.length === 0 ? (
+              <p className="relationship-empty">No relationships added yet.</p>
+            ) : (
+              <div className="relationship-list">
+                {relationships.map((relationship) => (
+                  <form
+                    className="relationship-row"
+                    key={relationship.id}
+                    onSubmit={(event) => void updateRelationship(event, relationship)}
+                  >
+                    <div className="relationship-person">
+                      <strong>{relationship.otherName}</strong>
+                      <small>
+                        {relationship.type === "MARRIED_TO"
+                          ? "Spouse"
+                          : relationship.sourceId === id
+                            ? "Child"
+                            : "Parent"}
+                      </small>
+                    </div>
+                    <label>
+                      {relationship.type === "MARRIED_TO" ? "Marriage status" : "Parent relation"}
+                      {relationship.type === "MARRIED_TO" ? (
+                        <select
+                          name="marriageStatus"
+                          defaultValue={relationship.marriageStatus ?? "married"}
+                        >
+                          <option value="married">Married</option>
+                          <option value="divorced">Divorced</option>
+                          <option value="widowed">Widowed</option>
+                        </select>
+                      ) : (
+                        <select
+                          name="parentType"
+                          defaultValue={relationship.parentType ?? "biological"}
+                        >
+                          <option value="biological">Biological</option>
+                          <option value="adopted">Adopted</option>
+                        </select>
+                      )}
+                    </label>
+                    <div className="relationship-actions">
+                      <button className="submit-member-button" type="submit" disabled={savingRelationship}>
+                        Save
+                      </button>
+                      <button
+                        className="delete-member-button"
+                        type="button"
+                        disabled={savingRelationship}
+                        onClick={() => void removeRelationship(relationship)}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </form>
+                ))}
+              </div>
+            )}
+
+            <form className="add-relationship-form" onSubmit={addRelationship}>
+              <h3>Add a relationship</h3>
+              <div className="relationship-form-grid">
+                <label>
+                  Relationship
+                  <select
+                    name="relationshipKind"
+                    value={newRelationshipKind}
+                    onChange={(event) => setNewRelationshipKind(event.target.value)}
+                  >
+                    <option value="parent">This member is a parent of</option>
+                    <option value="child">This member is a child of</option>
+                    <option value="spouse">This member is married to</option>
+                  </select>
+                </label>
+                <label>
+                  Family member
+                  <select name="otherId" defaultValue="" required>
+                    <option value="" disabled>Select a member</option>
+                    {members.map((member) => (
+                      <option value={member.id} key={member.id}>{member.fullName}</option>
+                    ))}
+                  </select>
+                </label>
+                {newRelationshipKind === "spouse" ? (
+                  <label>
+                    Marriage status
+                    <select name="marriageStatus" defaultValue="married">
+                      <option value="married">Married</option>
+                      <option value="divorced">Divorced</option>
+                      <option value="widowed">Widowed</option>
+                    </select>
+                  </label>
+                ) : (
+                  <label>
+                    Parent relation
+                    <select name="parentType" defaultValue="biological">
+                      <option value="biological">Biological</option>
+                      <option value="adopted">Adopted</option>
+                    </select>
+                  </label>
+                )}
+              </div>
+              {members.length === 0 && (
+                <p className="relationship-empty">Add another member before creating a relationship.</p>
+              )}
+              <div className="relationship-actions">
+                <button
+                  className="submit-member-button"
+                  type="submit"
+                  disabled={savingRelationship || members.length === 0}
+                >
+                  {savingRelationship ? "Saving…" : "Add relationship"}
+                </button>
+              </div>
+            </form>
+          </section>
         )}
       </section>
     </main>

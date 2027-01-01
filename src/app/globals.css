@@ -194,6 +194,23 @@ h1 { margin: 0; color: #293a31; font-family: "Playfair Display", Georgia, serif;
 .edit-form-actions .cancel-button { display: inline-flex; align-items: center; text-decoration: none; }
 .edit-state { padding: 25px; border: 1px solid #e9ede8; border-radius: 10px; color: #718077; background: #fff; font-size: 12px; }
 .edit-state a { color: #597b66; }
+.relationship-editor { margin-top: 16px; }
+.relationship-editor-heading { margin-bottom: 17px; }
+.relationship-editor-heading h2, .add-relationship-form h3 { margin: 0; color: #394a40; font-family: "Playfair Display", Georgia, serif; font-size: 19px; font-weight: 500; }
+.relationship-editor-heading p { margin: 6px 0 0; color: #87918a; font-size: 11px; }
+.relationship-empty { margin: 0; color: #929b95; font-size: 11px; }
+.relationship-list { display: flex; flex-direction: column; gap: 9px; }
+.relationship-row { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(160px, 220px) auto; align-items: end; gap: 12px; padding: 12px; border: 1px solid #edf0ec; border-radius: 8px; }
+.relationship-person { display: flex; flex-direction: column; gap: 4px; align-self: center; }
+.relationship-person strong { color: #45534a; font-size: 11px; font-weight: 600; }
+.relationship-person small { color: #929b95; font-size: 9px; }
+.relationship-row > label, .relationship-form-grid > label { display: flex; flex-direction: column; gap: 6px; color: #627066; font-size: 10px; font-weight: 600; }
+.relationship-row select, .relationship-form-grid select { width: 100%; height: 35px; padding: 0 9px; border: 1px solid #e7ebe6; border-radius: 6px; color: #39483f; background: #fff; font-size: 10px; }
+.relationship-actions { display: flex; align-items: center; gap: 7px; }
+.relationship-actions .submit-member-button, .relationship-actions .delete-member-button { height: 35px; white-space: nowrap; }
+.add-relationship-form { display: flex; flex-direction: column; gap: 12px; margin-top: 21px; padding-top: 18px; border-top: 1px solid #edf0ec; }
+.add-relationship-form h3 { font-size: 16px; }
+.relationship-form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; }
 
 @media (min-width: 1500px) {
   .page-content { padding-top: 48px; }
@@ -238,4 +255,7 @@ h1 { margin: 0; color: #293a31; font-family: "Playfair Display", Georgia, serif;
   .edit-member-card { padding: 17px; }
   .edit-form-grid { grid-template-columns: 1fr; }
   .edit-bio-field { grid-column: auto; }
+  .relationship-row { grid-template-columns: 1fr; align-items: stretch; }
+  .relationship-actions { justify-content: flex-end; }
+  .relationship-form-grid { grid-template-columns: 1fr; }
 }
