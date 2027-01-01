@@ -14,28 +14,52 @@ export async function GET(
 
   const cypher = `
     MATCH (root:Person {id: $rootId})-[:PARENT_OF*0..${maxDepth}]->(p:Person)
-    WITH collect(DISTINCT p) AS people
+    WITH collect(DISTINCT p) AS descendants
+    UNWIND descendants AS descendant
+    OPTIONAL MATCH (descendant)-[:MARRIED_TO]-(spouse:Person)
+    WITH descendants, collect(DISTINCT spouse) AS spouses
+    WITH
+      descendants,
+      [spouse IN spouses WHERE NOT (spouse IN descendants)] AS relatedMembers,
+      descendants + spouses AS people
     UNWIND people AS n
     OPTIONAL MATCH (n)-[r:PARENT_OF|MARRIED_TO]-(m:Person)
     WHERE m IN people
     RETURN
-      collect(DISTINCT {
-        id: n.id,
+      [person IN descendants | {
+        id: person.id,
         fullName: CASE
-          WHEN n.fullName IS NULL OR trim(n.fullName) = "" THEN "Unnamed member"
-          ELSE n.fullName
+          WHEN person.fullName IS NULL OR trim(person.fullName) = "" THEN "Unnamed member"
+          ELSE person.fullName
         END,
-        alias: n.alias,
-        gender: n.gender,
-        generation: n.generation,
-        birthOrder: n.birthOrder,
-        birthDate: n.birthDate,
-        deathDate: n.deathDate,
-        deathDateLunar: n.deathDateLunar,
-        isAlive: n.isAlive,
-        avatarUrl: n.avatarUrl,
-        bio: n.bio
-      }) AS nodes,
+        alias: person.alias,
+        gender: person.gender,
+        generation: person.generation,
+        birthOrder: person.birthOrder,
+        birthDate: person.birthDate,
+        deathDate: person.deathDate,
+        deathDateLunar: person.deathDateLunar,
+        isAlive: person.isAlive,
+        avatarUrl: person.avatarUrl,
+        bio: person.bio
+      }] AS nodes,
+      [person IN relatedMembers | {
+        id: person.id,
+        fullName: CASE
+          WHEN person.fullName IS NULL OR trim(person.fullName) = "" THEN "Unnamed member"
+          ELSE person.fullName
+        END,
+        alias: person.alias,
+        gender: person.gender,
+        generation: person.generation,
+        birthOrder: person.birthOrder,
+        birthDate: person.birthDate,
+        deathDate: person.deathDate,
+        deathDateLunar: person.deathDateLunar,
+        isAlive: person.isAlive,
+        avatarUrl: person.avatarUrl,
+        bio: person.bio
+      }] AS relatedMembers,
       collect(DISTINCT CASE WHEN r IS NOT NULL THEN {
         id: elementId(r),
         source: startNode(r).id,
@@ -70,11 +94,18 @@ export async function GET(
       generation: toNumber(node.generation),
       birthOrder: toNumber(node.birthOrder),
     }));
+    const relatedMembers = (
+      record.get("relatedMembers") as Array<Record<string, unknown>>
+    ).map((member) => ({
+      ...member,
+      generation: toNumber(member.generation),
+      birthOrder: toNumber(member.birthOrder),
+    }));
     const edges = (record.get("edges") as Array<Record<string, unknown> | null>).filter(
       (e): e is Record<string, unknown> => Boolean(e && e.source && e.target)
     ).map((edge) => ({ ...edge, order: toNumber(edge.order) }));
 
-    return NextResponse.json({ nodes, edges });
+    return NextResponse.json({ nodes, relatedMembers, edges });
   } catch (error) {
     console.error("Neo4j query error:", error);
     return NextResponse.json({ message: "Lỗi truy vấn dữ liệu gia phả" }, { status: 500 });

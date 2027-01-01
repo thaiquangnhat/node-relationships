@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 
 interface Member {
   id: string;
@@ -47,6 +48,7 @@ interface Relationship {
 interface FamilyGraph {
   nodes: Member[];
   edges: Relationship[];
+  relatedMembers?: Member[];
 }
 
 interface PositionedMember extends Member {
@@ -276,6 +278,7 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [showAddMember, setShowAddMember] = useState(false);
+  const [newMemberRelation, setNewMemberRelation] = useState("none");
   const [memberActionError, setMemberActionError] = useState("");
   const [savingMember, setSavingMember] = useState(false);
   const [deletingMember, setDeletingMember] = useState(false);
@@ -337,6 +340,10 @@ export default function Home() {
         payload && typeof payload === "object" && "edges" in payload
           ? payload.edges
           : null;
+      const relatedMemberRows =
+        payload && typeof payload === "object" && "relatedMembers" in payload
+          ? payload.relatedMembers
+          : null;
       const nodes = Array.isArray(nodeRows)
         ? (nodeRows as unknown[])
             .map(normalizeMember)
@@ -347,8 +354,14 @@ export default function Home() {
             .map(normalizeRelationship)
             .filter((edge): edge is Relationship => edge !== null)
         : [];
+      const relatedMembers = Array.isArray(relatedMemberRows)
+        ? (relatedMemberRows as unknown[])
+            .map(normalizeMember)
+            .filter((member): member is Member => member !== null)
+        : [];
       setGraph({
         nodes,
+        relatedMembers,
         edges,
       });
       setSelectedId(rootId);
@@ -375,8 +388,11 @@ export default function Home() {
   const visibleMembers = members.filter((member) =>
     `${member.fullName} ${member.alias ?? ""}`.toLowerCase().includes(query.toLowerCase())
   );
-  const selected = positioned.find((member) => member.id === selectedId);
-  const memberById = new Map(positioned.map((member) => [member.id, member]));
+  const positionedById = new Map(positioned.map((member) => [member.id, member]));
+  const memberById = new Map(
+    [...positioned, ...(graph?.relatedMembers ?? [])].map((member) => [member.id, member])
+  );
+  const selected = memberById.get(selectedId);
   const canvasWidth = Math.max(
     900,
     ...positioned.map((member) => member.x + 116)
@@ -400,19 +416,24 @@ export default function Home() {
       return;
     }
 
+    const relationPayload = relation === "spouse"
+      ? {
+          kind: "MARRIED_TO",
+          targetPersonId,
+          marriageStatus: String(formData.get("marriageStatus") || "married"),
+        }
+      : relation !== "none"
+        ? {
+            kind: "PARENT_OF",
+            targetPersonId,
+            direction: relation === "child" ? "incoming" : "outgoing",
+          }
+        : null;
     const payload = {
       fullName: String(formData.get("fullName")).trim(),
       gender: String(formData.get("gender")),
       generation: Number(formData.get("generation")),
-      ...(relation !== "none"
-        ? {
-            relation: {
-              kind: "PARENT_OF",
-              targetPersonId,
-              direction: relation === "child" ? "incoming" : "outgoing",
-            },
-          }
-        : {}),
+      ...(relationPayload ? { relation: relationPayload } : {}),
     };
 
     try {
@@ -434,7 +455,7 @@ export default function Home() {
       if (!personId) throw new Error("The member was added, but the API returned no member ID.");
 
       await loadMembers();
-      setRootId(relation === "child" ? targetPersonId : personId);
+      setRootId(relation === "child" || relation === "spouse" ? targetPersonId : personId);
       setSelectedId("");
       setShowAddMember(false);
     } catch (cause) {
@@ -569,6 +590,7 @@ export default function Home() {
             <div className="heading-actions">
               <button className="add-member-button" onClick={() => {
                 setMemberActionError("");
+                setNewMemberRelation("none");
                 setShowAddMember(true);
               }}>
                 <span aria-hidden="true">+</span> Add member
@@ -666,8 +688,8 @@ export default function Home() {
                     </defs>
                     <rect width={canvasWidth} height={canvasHeight} fill="url(#dot-grid)" />
                     {graph.edges.map((edge) => {
-                      const source = memberById.get(edge.source);
-                      const target = memberById.get(edge.target);
+                      const source = positionedById.get(edge.source);
+                      const target = positionedById.get(edge.target);
                       if (!source || !target) return null;
                       if (edge.type === "MARRIED_TO") {
                         const x1 = source.x + 76;
@@ -763,6 +785,12 @@ export default function Home() {
                 </div>
                 {selected.bio && <p className="details-bio">{selected.bio}</p>}
                 <div className="details-actions">
+                  <Link
+                    className="edit-member-button"
+                    href={`/members/${encodeURIComponent(selected.id)}/edit`}
+                  >
+                    Edit member
+                  </Link>
                   <button
                     className="delete-member-button"
                     disabled={deletingMember}
@@ -861,12 +889,27 @@ export default function Home() {
                   </label>
                   <label>
                     Relationship
-                    <select name="relation" defaultValue="none">
+                    <select
+                      name="relation"
+                      value={newMemberRelation}
+                      onChange={(event) => setNewMemberRelation(event.target.value)}
+                    >
                       <option value="none">Add without a relationship</option>
                       <option value="child">New member is their child</option>
                       <option value="parent">New member is their parent</option>
+                      <option value="spouse">New member is their spouse</option>
                     </select>
                   </label>
+                  {newMemberRelation === "spouse" && (
+                    <label>
+                      Marriage status
+                      <select name="marriageStatus" defaultValue="married">
+                        <option value="married">Married</option>
+                        <option value="divorced">Divorced</option>
+                        <option value="widowed">Widowed</option>
+                      </select>
+                    </label>
+                  )}
                   {memberActionError && <p className="member-action-error" role="alert">{memberActionError}</p>}
                   <div className="dialog-actions">
                     <button
