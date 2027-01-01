@@ -1,6 +1,6 @@
 # node-relationships
 
-Kinship is a Next.js family-relationship viewer backed by Neo4j and ready to
+Thaiship is a Next.js family-relationship viewer backed by Neo4j and ready to
 deploy on Vercel.
 
 ## Getting started
