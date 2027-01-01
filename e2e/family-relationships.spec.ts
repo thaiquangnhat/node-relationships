@@ -110,6 +110,30 @@ test("renders relationships and opens a member's details", async ({ page }) => {
   await expect(details.getByRole("button", { name: /Mai Nguyen/ })).toBeVisible();
 });
 
+test("shows a spouse name and marriage status in connected members", async ({ page }) => {
+  await mockFamilyApi(page, {
+    members,
+    graph: {
+      nodes: members,
+      edges: [
+        {
+          id: "mai-an-marriage",
+          source: "mai",
+          target: "an",
+          type: "MARRIED_TO",
+          marriageStatus: "divorced",
+        },
+      ],
+    },
+  });
+  await page.goto("/");
+
+  const details = page.getByRole("region", { name: "Details for Mai Nguyen" });
+  const connection = details.getByRole("button", { name: /An Nguyen/ });
+  await expect(connection).toBeVisible();
+  await expect(connection.getByText("Divorced")).toBeVisible();
+});
+
 test("filters the people list by name", async ({ page }) => {
   await mockFamilyApi(page, { members, graph });
   await page.goto("/");
