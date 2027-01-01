@@ -23,6 +23,79 @@ interface PatchRelationshipPayload {
   marriageDate?: string | null; // dùng cho MARRIED_TO
 }
 
+export async function GET(req: NextRequest) {
+  const memberId = req.nextUrl.searchParams.get("memberId")?.trim();
+  if (!memberId) {
+    return NextResponse.json({ message: "Thiếu memberId" }, { status: 400 });
+  }
+
+  const database = process.env.NEO4J_DATABASE || "neo4j";
+  const session = getNeo4jDriver().session({ database });
+
+  try {
+    const result = await session.executeRead(async (tx) => {
+      const memberResult = await tx.run(
+        `MATCH (p:Person {id: $memberId}) RETURN p.id AS id LIMIT 1`,
+        { memberId }
+      );
+      if (memberResult.records.length === 0) return null;
+
+      const relationshipResult = await tx.run(
+        `
+        MATCH (member:Person {id: $memberId})-[r:PARENT_OF|MARRIED_TO]-(other:Person)
+        RETURN
+          elementId(r) AS id,
+          type(r) AS type,
+          startNode(r).id AS sourceId,
+          endNode(r).id AS targetId,
+          r.type AS parentType,
+          r.status AS marriageStatus,
+          r.order AS marriageOrder,
+          other.id AS otherId,
+          CASE
+            WHEN other.fullName IS NULL OR trim(other.fullName) = "" THEN "Unnamed member"
+            ELSE other.fullName
+          END AS otherName
+        ORDER BY other.fullName
+        `,
+        { memberId }
+      );
+
+      return relationshipResult.records.map((record) => {
+        const marriageOrder = record.get("marriageOrder");
+        const normalizedOrder =
+          marriageOrder &&
+          typeof marriageOrder === "object" &&
+          "toNumber" in marriageOrder &&
+          typeof marriageOrder.toNumber === "function"
+            ? marriageOrder.toNumber()
+            : marriageOrder;
+        return {
+          id: record.get("id"),
+          type: record.get("type"),
+          sourceId: record.get("sourceId"),
+          targetId: record.get("targetId"),
+          parentType: record.get("parentType"),
+          marriageStatus: record.get("marriageStatus"),
+          marriageOrder: normalizedOrder,
+          otherId: record.get("otherId"),
+          otherName: record.get("otherName"),
+        };
+      });
+    });
+
+    if (!result) {
+      return NextResponse.json({ message: "Không tìm thấy thành viên" }, { status: 404 });
+    }
+    return NextResponse.json({ relationships: result });
+  } catch (err) {
+    console.error("GET /api/family-tree/relationships error:", err);
+    return NextResponse.json({ message: "Lỗi khi tải quan hệ trong Neo4j" }, { status: 500 });
+  } finally {
+    await session.close();
+  }
+}
+
 export async function POST(req: NextRequest) {
   let body: CreateRelationshipPayload;
   try {
