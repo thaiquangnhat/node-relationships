@@ -41,6 +41,7 @@ interface Relationship {
   type: "PARENT_OF" | "MARRIED_TO";
   order?: number | null;
   relationType?: string | null;
+  marriageStatus?: "married" | "divorced" | "widowed" | null;
 }
 
 interface FamilyGraph {
@@ -187,6 +188,12 @@ function normalizeRelationship(value: unknown): Relationship | null {
     order: record.order == null ? null : numberFromNeo4j(record.order),
     relationType:
       typeof record.relationType === "string" ? record.relationType : null,
+    marriageStatus:
+      record.marriageStatus === "married" ||
+      record.marriageStatus === "divorced" ||
+      record.marriageStatus === "widowed"
+        ? record.marriageStatus
+        : null,
   };
 }
 
@@ -776,7 +783,18 @@ export default function Home() {
                     return other ? (
                       <button key={edge.id} onClick={() => setSelectedId(other.id)}>
                         <span className={`connection-avatar ${other.gender === "F" ? "female" : ""}`}>{initials(other.fullName)}</span>
-                        <span><strong>{other.fullName}</strong><small>{edge.type === "MARRIED_TO" ? "Partner" : edge.source === selected.id ? "Child" : "Parent"}</small></span>
+                        <span>
+                          <strong>{other.fullName}</strong>
+                          <small>
+                            {edge.type === "MARRIED_TO"
+                              ? edge.marriageStatus
+                                ? edge.marriageStatus.charAt(0).toUpperCase() + edge.marriageStatus.slice(1)
+                                : "Partner"
+                              : edge.source === selected.id
+                                ? "Child"
+                                : "Parent"}
+                          </small>
+                        </span>
                         <Icon name="arrow" size={14} />
                       </button>
                     ) : null;

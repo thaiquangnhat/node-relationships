@@ -42,7 +42,8 @@ export async function GET(
         target: endNode(r).id,
         type: type(r),
         order: r.order,
-        relationType: r.type
+        relationType: r.type,
+        marriageStatus: r.status
       } END) AS edges
   `;
 
