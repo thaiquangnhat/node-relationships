@@ -39,6 +39,7 @@ async function mockFamilyApi(
     graph?: unknown;
     membersError?: string;
     onCreate?: (payload: unknown) => void;
+    onUpdate?: (id: string, payload: unknown) => void;
     onDelete?: (id: string) => void;
   }
 ) {
@@ -86,6 +87,24 @@ async function mockFamilyApi(
       return;
     }
 
+    if (pathname.startsWith("/api/family-tree/members/") && route.request().method() === "PATCH") {
+      const id = decodeURIComponent(pathname.split("/").at(-1) ?? "");
+      const payload: unknown = route.request().postDataJSON();
+      fixture.onUpdate?.(id, payload);
+      const updates = payload as Record<string, unknown>;
+      const member = fixture.members.find(
+        (row) => row && typeof row === "object" && "id" in row && row.id === id
+      );
+      if (!member || typeof member !== "object") {
+        await route.fulfill({ status: 404, json: { message: "Family member not found." } });
+        return;
+      }
+      const updated = { ...member, ...updates };
+      fixture.members = fixture.members.map((row) => row === member ? updated : row);
+      await route.fulfill({ json: { person: updated } });
+      return;
+    }
+
     if (fixture.graph !== undefined) {
       await route.fulfill({ json: fixture.graph });
       return;
@@ -114,7 +133,8 @@ test("shows a spouse name and marriage status in connected members", async ({ pa
   await mockFamilyApi(page, {
     members,
     graph: {
-      nodes: members,
+      nodes: [members[0]],
+      relatedMembers: [members[1]],
       edges: [
         {
           id: "mai-an-marriage",
@@ -128,6 +148,7 @@ test("shows a spouse name and marriage status in connected members", async ({ pa
   });
   await page.goto("/");
 
+  await expect(page.locator(".member-node")).toHaveCount(1);
   const details = page.getByRole("region", { name: "Details for Mai Nguyen" });
   const connection = details.getByRole("button", { name: /An Nguyen/ });
   await expect(connection).toBeVisible();
@@ -219,6 +240,60 @@ test("adds a member and links them as a child", async ({ page }) => {
       direction: "incoming",
     },
   });
+});
+
+test("adds a member with a marriage status", async ({ page }) => {
+  let createdPayload: unknown;
+  await mockFamilyApi(page, {
+    members: [...members],
+    graph,
+    onCreate: (payload) => {
+      createdPayload = payload;
+    },
+  });
+  await page.goto("/");
+
+  await page.getByRole("button", { name: "Add member" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Add a member" });
+  await dialog.getByLabel("Full name").fill("Linh Nguyen");
+  await dialog.getByLabel("Connect to a family member").selectOption("mai");
+  await dialog.locator('select[name="relation"]').selectOption("spouse");
+  await dialog.getByLabel("Marriage status").selectOption("widowed");
+  await dialog.getByRole("button", { name: "Add member", exact: true }).click();
+
+  expect(createdPayload).toMatchObject({
+    fullName: "Linh Nguyen",
+    relation: {
+      kind: "MARRIED_TO",
+      targetPersonId: "mai",
+      marriageStatus: "widowed",
+    },
+  });
+});
+
+test("opens the edit page and saves member changes", async ({ page }) => {
+  let updatedId = "";
+  let updatedPayload: unknown;
+  await mockFamilyApi(page, {
+    members: members.map((member) => ({ ...member })),
+    graph,
+    onUpdate: (id, payload) => {
+      updatedId = id;
+      updatedPayload = payload;
+    },
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "An Nguyen, generation 2" }).click();
+  await page.getByRole("link", { name: "Edit member" }).click();
+
+  await expect(page.getByRole("heading", { name: "Edit member" })).toBeVisible();
+  await page.getByLabel("Full name").fill("An Updated Nguyen");
+  await page.getByRole("button", { name: "Save changes" }).click();
+
+  await expect(page).toHaveURL("/");
+  await expect(page.locator(".people-list").getByText("An Updated Nguyen")).toBeVisible();
+  expect(updatedId).toBe("an");
+  expect(updatedPayload).toMatchObject({ fullName: "An Updated Nguyen" });
 });
 
 test("deletes a selected member after confirmation", async ({ page }) => {
